@@ -23,7 +23,7 @@
  *
  * @typedef {object} WorkflowDispatchInput
  * @property {string} owner    - GitHub オーナー (例: 'atrial2837-ui')
- * @property {string} repo     - リポジトリ名 (例: 'kanau_songlist')
+ * @property {string} repo     - リポジトリ名 (例: 'amyutama')
  * @property {string} workflow - ワークフローファイル名 (例: 'update-static-data.yml')
  * @property {string} ref      - ブランチ/タグ (例: 'main')
  * @property {Record<string, string>} [inputs] - workflow_dispatch inputs

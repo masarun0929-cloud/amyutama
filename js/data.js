@@ -206,6 +206,8 @@ function hydrateDataset(dataset) {
         artist: item.artist || song?.artist || '',
         key: item.key || song?.key || '',
         raw: item.raw || '',
+        // t は曲の開始秒。曲詳細から該当地点へ飛ぶために持ち回す
+        t: item.t ?? null,
       };
     });
   }
@@ -277,8 +279,9 @@ function combinedStatsFromMeta(meta) {
 async function loadStaticSplit(metaPayload = null, onSongsReady = null) {
   let meta = metaPayload;
 
-  // songs を先に取得して軽量タブを早期描画する。streams はその後に取得する。
+  // songs と streams を並行取得（streams が大きいので songs の方が先に届く）
   const songsPromise   = fetchJson(STATIC_URLS.songs);
+  const streamsPromise = fetchJson(STATIC_URLS.streams);
 
   if (!meta) {
     meta = await fetchJson(STATIC_URLS.meta);
@@ -288,11 +291,31 @@ async function loadStaticSplit(metaPayload = null, onSongsReady = null) {
 
   // songs が届いた時点で部分データをコールバック通知（streams はまだ待機中）
   if (onSongsReady) {
-    const partial = buildPartialPayload(meta, songs);
+    const partialChannels = {};
+    for (const [code, channelSongs] of Object.entries(songs.channels || {})) {
+      const mapped = channelSongs.map(s => {
+        if (!Array.isArray(s.channels)) s.channels = [code];
+        return s;
+      });
+      partialChannels[code] = {
+        stats: channelStatsFromMeta(meta, code),
+        songs: mapped,
+        streams: [],
+        orphans: [],
+        artists: [],
+      };
+    }
+    const partial = hydratePayload({
+      channels: partialChannels,
+      combined: { stats: combinedStatsFromMeta(meta) },
+      generatedAt: meta.generatedAt || null,
+      dataGeneratedDate: parseGeneratedAt(meta.generatedAt),
+    });
+    partial.fullLoaded = false;
+    partial.partialLoaded = true;
     try { onSongsReady(partial); } catch (_) {}
   }
 
-  const streamsPromise = fetchJson(STATIC_URLS.streams);
   const streams = await streamsPromise;
 
   const channels = {};
@@ -314,41 +337,13 @@ async function loadStaticSplit(metaPayload = null, onSongsReady = null) {
       artists: [],
     };
   }
-  const payload = hydratePayload({
+  return hydratePayload({
     channels,
     combined: { stats: combinedStatsFromMeta(meta) },
     generatedAt: meta.generatedAt || null,
     dataGeneratedDate: parseGeneratedAt(meta.generatedAt),
   });
-  return payload;
 }
-
-function buildPartialPayload(meta, songs) {
-  const partialChannels = {};
-  for (const [code, channelSongs] of Object.entries(songs.channels || {})) {
-    const mapped = channelSongs.map(s => {
-      if (!Array.isArray(s.channels)) s.channels = [code];
-      return s;
-    });
-    partialChannels[code] = {
-      stats: channelStatsFromMeta(meta, code),
-      songs: mapped,
-      streams: [],
-      orphans: [],
-      artists: [],
-    };
-  }
-  const partial = hydratePayload({
-    channels: partialChannels,
-    combined: { stats: combinedStatsFromMeta(meta) },
-    generatedAt: meta.generatedAt || null,
-    dataGeneratedDate: parseGeneratedAt(meta.generatedAt),
-  });
-  partial.fullLoaded = false;
-  partial.partialLoaded = true;
-  return partial;
-}
-
 
 async function loadStaticMeta() {
   const meta = await fetchJson(STATIC_URLS.meta);
@@ -405,20 +400,6 @@ export async function loadAll(options = {}) {
   }
 }
 
-export async function loadPartial(options = {}) {
-  try {
-    const meta = options.meta || await fetchJson(STATIC_URLS.meta);
-    const songs = await fetchJson(STATIC_URLS.songs);
-    return buildPartialPayload(meta, songs);
-  } catch (staticError) {
-    try {
-      return await loadFallbackApi();
-    } catch (fallbackError) {
-      throw new Error(`APIからデータを取得できませんでした: ${staticError.message}; ${fallbackError.message}`);
-    }
-  }
-}
-
 export async function loadInitial() {
   try {
     return await loadStaticMeta();
@@ -430,4 +411,3 @@ export async function loadInitial() {
     }
   }
 }
-

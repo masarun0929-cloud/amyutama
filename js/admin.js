@@ -471,6 +471,9 @@ async function loadTimestamps() {
 }
 
 async function initTimestamps() {
+  // タイムスタンプ審査UIはこの画面に未実装（対応するAPIも未実装）。
+  // DOMが無いまま進むと addEventListener で例外になり、以降の初期化が止まる。
+  if (!$("#ts-table-wrap")) return;
   // 配信・曲名参照用にデータをキャッシュ
   try { _tsData = await loadAll(); } catch (_) {}
 
@@ -570,7 +573,7 @@ function _renderMvList() {
         <thead><tr><th>ID</th><th>サムネ</th><th>タイトル</th><th>種別</th><th>追加情報</th><th>公開日</th><th></th></tr></thead>
         <tbody>
           ${_mvVideos.map((v, i) => {
-            const typeLabel = { original: 'オリ曲', office: 'Re:AcT', character: 'キャラ', cover: 'カバー' }[v.type] || v.type;
+            const typeLabel = { original: 'オリ曲', office: 'その他', character: 'キャラ', cover: 'カバー' }[v.type] || v.type;
             const extra = v.type === 'cover' ? (v.originalArtist || '—') : v.type === 'character' ? (v.character || '—') : '—';
             return `
             <tr>

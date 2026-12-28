@@ -1,3 +1,3 @@
 User-agent: *
 Allow: /
-Sitemap: https://masarun0929-cloud.github.io/amyutama/sitemap.xml
+Sitemap: https://amyutama.pages.dev/sitemap.xml

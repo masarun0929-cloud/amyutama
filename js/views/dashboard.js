@@ -1,49 +1,25 @@
 import { state } from '../store.js';
-import { $, escapeHtml, fmtDate, fmtMonth, daysSince, youtubeThumb } from '../utils.js';
-import { periodHits, countStreamsThisMonth, countSongsThisMonth, countNewSongsThisMonth, buildMonthly, buildHeatmap, heatLevel, isoDate } from '../domain-compat.js';
+import { $, escapeHtml, fmtDate, fmtMonth, youtubeThumb } from '../utils.js';
+import { periodHits, buildMonthly, buildHeatmap, heatLevel } from '../domain-compat.js';
 import { getToday } from '../store.js';
 import { icon } from '../icons.js';
+import { openStreamViewer, playMyListInViewer } from '../player/stream-player.js';
+import { getWatchHistory, clearWatchHistory } from '../player/watch-history.js';
+import { chartCanvas, createChart, getColors, resizeAllCharts } from '../charts.js';
+import { doughnutOutsideAnchor } from '../doughnut-anchor.js';
+import { analyticsSectionHtml, bindAnalytics } from '../sections/analytics.js';
 
 export function renderDashboard() {
-  const { songs, streams } = state.data;
+  const { songs, streams, artists } = state.data;
   const sorted = [...songs].sort((a, b) => b.count - a.count);
   const top5 = sorted.slice(0, 5);
   const top5Max = top5[0]?.count || 1;
   const recent = streams.slice(0, 5);
   const today = getToday();
-  const newSongs = countNewSongsThisMonth(songs, today);
   const panel = $('#panel-dashboard');
   const heatmap = buildHeatmap(streams, today);
   const monthly = buildMonthly(streams).slice(-12);
-  const monthlyMax = Math.max(1, ...monthly.map(m => m.songs));
-
-  const activityHtml = `
-    <div class="card dashboard-card dashboard-activity-card">
-      <div class="card-title">${icon('analytics')} 今月の活動</div>
-      <div class="dashboard-metric-list">
-        <div class="activity-row">
-          <span class="a-date">配信</span>
-          <span class="a-meta">今月の歌枠数</span>
-          <strong>${countStreamsThisMonth(streams, today)}回</strong>
-        </div>
-        <div class="activity-row">
-          <span class="a-date">歌唱</span>
-          <span class="a-meta">今月の総歌唱数</span>
-          <strong>${countSongsThisMonth(streams, today)}曲</strong>
-        </div>
-        <div class="activity-row">
-          <span class="a-date">新曲</span>
-          <span class="a-meta">今月の初披露曲数</span>
-          <strong>${newSongs}曲</strong>
-        </div>
-        <div class="activity-row">
-          <span class="a-date">最終</span>
-          <span class="a-meta">最新歌枠から</span>
-          <strong>${streams[0] ? `${daysSince(streams[0].date)}日前` : '—'}</strong>
-        </div>
-      </div>
-    </div>
-  `;
+  const genreRows = genreTopRows(songs);
 
   const top5Html = `
     <div class="card dashboard-card dashboard-top-card">
@@ -56,189 +32,184 @@ export function renderDashboard() {
 
   panel.innerHTML = `
     <div class="dashboard-grid" id="dashboard-grid">
-      ${renderResumeSection()}
-      ${renderRecapCardShell()}
-      <div class="dashboard-main-stack">
-        <div class="dashboard-lead">
-          ${activityHtml}
-          ${top5Html}
+      <div class="dashboard-trio-grid">
+        ${top5Html}
+        ${hitsCardHtml(streams)}
+        <div class="card dashboard-card dashboard-genre-card">
+          <div class="card-title">${icon('chart')} ジャンル分布 <span class="pill">${songs.length}曲</span></div>
+          ${renderGenreChart(genreRows)}
         </div>
+      </div>
+      <div class="dashboard-overview-grid">
         <div class="card dashboard-card dashboard-monthly-card">
           <div class="card-title">${icon('music')} 月別 歌唱数 <span class="pill">直近12か月</span></div>
-          ${renderMonthlyBars(monthly, monthlyMax)}
+          ${monthly.length ? chartCanvas('chart-monthly', { class: 'short' }) : '<div class="empty-state">月別データなし</div>'}
         </div>
-      </div>
-      <div class="card dashboard-card dashboard-side-card">
-        <section class="dashboard-side-section">
-          <div class="card-title">${icon('chart')} ジャンル分布 <span class="pill">楽曲数</span></div>
-          ${renderGenreChart(songs)}
-        </section>
-        <section class="dashboard-side-section">
+        <div class="card dashboard-card dashboard-heatmap-card">
           <div class="card-title">${icon('calendar')} 配信ヒートマップ <span class="pill">直近1年</span></div>
           ${renderHeatmap(heatmap)}
-        </section>
+        </div>
       </div>
-      ${deferredDashboardHtml(streams, songs, recent)}
+      ${renderResumeSection()}
+      ${renderRecentStreamsCard(recent)}
+      <div class="dashboard-analytics-section" id="dashboard-analytics">
+        ${analyticsSectionHtml(songs, streams)}
+      </div>
     </div>
   `;
   bindResumeSection();
-  bindRecapCard(streams, songs);
+  bindHitsToggle();
+  drawGenreChart(genreRows);
+  drawMonthlyChart(monthly);
+  bindAnalytics(songs, streams, artists);
+  initDashboardCollapse(panel);
+
+  // ヒートマップは直近1年を横に並べるため、初期表示で最新（右端）へ
+  const heatmapWrap = panel.querySelector('.heatmap-wrap');
+  if (heatmapWrap) heatmapWrap.scrollLeft = heatmapWrap.scrollWidth;
 }
 
-/* ── まとめカード（年間/月間リキャップ） ────────────────────────────────── */
+/* ── よく歌われた曲（今月/今年 スライド切替） ───────────────────────────── */
 
-/** カード外枠 HTML（内容は bindRecapCard で差し込む） */
-function renderRecapCardShell() {
+function bindHitsToggle() {
+  const toggle = $('#dashboard-hits-toggle');
+  const card = toggle?.closest('.dashboard-list-card');
+  if (!toggle || !card) return;
+  const setPeriod = (period) => {
+    card.querySelectorAll('[data-hits-list]').forEach(list => {
+      list.hidden = list.dataset.hitsList !== period;
+    });
+    toggle.querySelectorAll('[data-hits-period]').forEach(b => {
+      const active = b.dataset.hitsPeriod === period;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-selected', String(active));
+    });
+    toggle.dataset.active = period;
+  };
+  toggle.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-hits-period]');
+    if (!btn) return;
+    setPeriod(btn.dataset.hitsPeriod);
+  });
+  setPeriod('month');
+}
+
+/* ── レスポンシブ折り畳み (モバイルのみ。表示切替はCSSのMQが制御) ─────── */
+
+const COLLAPSE_MEDIA = '(max-width: 980px)';
+const COLLAPSE_STORE_KEY = 'dashboardCollapsed';
+
+function _collapseTargets(panel) {
+  return Array.from(panel.querySelectorAll(
+    '.dashboard-trio-grid > .card, .dashboard-overview-grid > .card,'
+    + ' .dashboard-resume-card, .dashboard-recent-card,'
+    + ' .dashboard-analytics-section .analytics-grid > .card',
+  ));
+}
+
+function _loadCollapsedIds() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(COLLAPSE_STORE_KEY) || 'null');
+    return Array.isArray(raw) ? raw.filter((k) => typeof k === 'string') : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function _saveCollapsedIds(ids) {
+  try {
+    localStorage.setItem(COLLAPSE_STORE_KEY, JSON.stringify(ids));
+  } catch (_) { /* 保存できなくても表示は続ける */ }
+}
+
+function _setCardCollapsed(card, collapsed) {
+  card.classList.toggle('is-collapsed', collapsed);
+  const btn = card.querySelector(':scope > .card-title .collapse-toggle');
+  if (!btn) return;
+  btn.setAttribute('aria-expanded', String(!collapsed));
+  btn.setAttribute('aria-label', collapsed ? '展開する' : '折りたたむ');
+  btn.innerHTML = icon(collapsed ? 'chevronDown' : 'chevronUp');
+}
+
+function _collectCollapsedIds(panel) {
+  return _collapseTargets(panel)
+    .filter((card) => card.classList.contains('is-collapsed'))
+    .map((card) => card.dataset.collapseId);
+}
+
+function initDashboardCollapse(panel) {
+  const cards = _collapseTargets(panel);
+  const mobile = window.matchMedia(COLLAPSE_MEDIA).matches;
+  let stored = _loadCollapsedIds();
+  if (!stored && mobile) {
+    // 初回モバイル表示は先頭カード以外を畳む
+    stored = cards.slice(1).map((_, i) => `dash-${i + 1}`);
+    _saveCollapsedIds(stored);
+  }
+  const collapsed = new Set(stored || []);
+  cards.forEach((card, i) => {
+    const id = `dash-${i}`;
+    card.dataset.collapseId = id;
+    const title = card.querySelector(':scope > .card-title');
+    if (title && !title.querySelector('.collapse-toggle')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'collapse-toggle';
+      btn.dataset.collapseToggle = id;
+      title.appendChild(btn);
+    }
+    _setCardCollapsed(card, collapsed.has(id));
+  });
+  if (panel.dataset.collapseBound) return;
+  panel.dataset.collapseBound = '1';
+  panel.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-collapse-toggle]');
+    if (!btn) return;
+    const card = btn.closest('[data-collapse-id]');
+    if (!card) return;
+    const next = !card.classList.contains('is-collapsed');
+    _setCardCollapsed(card, next);
+    _saveCollapsedIds(_collectCollapsedIds(panel));
+    if (!next) {
+      // 開いた直後にサイズを取り直す (畳み中はcanvasが0幅のため)
+      resizeAllCharts();
+      const heat = card.querySelector('.heatmap-wrap');
+      if (heat) heat.scrollLeft = heat.scrollWidth;
+    }
+  });
+  const mq = window.matchMedia(COLLAPSE_MEDIA);
+  mq.addEventListener?.('change', () => initDashboardCollapse(panel));
+}
+
+/* ── よく歌われた曲カード ──────────────────────────────────────────────── */
+
+function hitsCardHtml(streams) {
+  const monthlyHits = periodHits(streams, 'month', getToday());
+  const yearlyHits = periodHits(streams, 'year', getToday());
   return `
-    <div class="card dashboard-card dashboard-recap-card" id="dashboard-recap-card">
-      <div class="card-title">
-        ${icon('chart')} あみゅのまとめ
-        <span class="dashboard-recap-toggle" id="dashboard-recap-toggle">
-          <button class="btn ghost" type="button" data-recap-period="year" id="recap-btn-year">今年</button>
-          <button class="btn ghost" type="button" data-recap-period="month" id="recap-btn-month">今月</button>
+    <div class="card dashboard-card dashboard-list-card dashboard-list-hits">
+      <div class="card-title">${icon('rank')} よく歌われた曲
+        <span class="seg-control" id="dashboard-hits-toggle" data-active="month" role="tablist" aria-label="期間切替">
+          <span class="seg-thumb" aria-hidden="true"></span>
+          <button class="seg-btn is-active" type="button" role="tab" aria-selected="true" data-hits-period="month">今月</button>
+          <button class="seg-btn" type="button" role="tab" aria-selected="false" data-hits-period="year">今年</button>
         </span>
       </div>
-      <div id="dashboard-recap-body"></div>
+      <div class="bar-list" data-hits-list="month">
+        ${monthlyHits.length ? monthlyHits.slice(0, 5).map((s, i) => topBarRow(s, i, monthlyHits[0].count)).join('') : '<div class="empty-state">今月の歌唱履歴なし</div>'}
+      </div>
+      <div class="bar-list" data-hits-list="year" hidden>
+        ${yearlyHits.length ? yearlyHits.slice(0, 5).map((s, i) => topBarRow(s, i, yearlyHits[0].count)).join('') : '<div class="empty-state">今年の歌唱履歴なし</div>'}
+      </div>
     </div>
   `;
 }
 
-/** 期間 (year | month) に応じてリキャップを集計して HTML を返す */
-function computeRecap(streams, songs, period, today) {
-  const y = today.getFullYear();
-  const m = today.getMonth(); // 0-indexed
-
-  /** stream がその期間に含まれるか */
-  function inPeriod(stream) {
-    const d = stream.date instanceof Date ? stream.date : new Date(stream.date);
-    if (period === 'year') return d.getFullYear() === y;
-    return d.getFullYear() === y && d.getMonth() === m;
-  }
-
-  const targetStreams = streams.filter(inPeriod);
-  if (!targetStreams.length) return null;
-
-  // 配信回数
-  const streamCount = targetStreams.length;
-
-  // 総歌唱数
-  const totalSongs = targetStreams.reduce((sum, s) => sum + (s.songs?.length || 0), 0);
-
-  // distinct song key
-  const distinctKeys = new Set();
-  for (const s of targetStreams) {
-    for (const song of (s.songs || [])) {
-      if (song.key) distinctKeys.add(song.key);
-    }
-  }
-  const distinctCount = distinctKeys.size;
-
-  // 最多歌唱曲（期間内の出現回数でカウント）
-  const countMap = new Map();
-  for (const s of targetStreams) {
-    for (const song of (s.songs || [])) {
-      if (!song.key) continue;
-      const entry = countMap.get(song.key) || { title: song.title, count: 0 };
-      entry.count++;
-      countMap.set(song.key, entry);
-    }
-  }
-  let topSong = null;
-  let topCount = 0;
-  for (const [, entry] of countMap) {
-    if (entry.count > topCount) { topCount = entry.count; topSong = entry; }
-  }
-
-  // 初披露曲数（song.firstSung がその期間内）
-  let newSongCount = 0;
-  for (const song of songs) {
-    if (!song.firstSung) continue;
-    const d = song.firstSung instanceof Date ? song.firstSung : new Date(song.firstSung);
-    if (period === 'year' && d.getFullYear() === y) newSongCount++;
-    else if (period === 'month' && d.getFullYear() === y && d.getMonth() === m) newSongCount++;
-  }
-
-  return { streamCount, totalSongs, distinctCount, topSong, topCount, newSongCount };
-}
-
-function recapBodyHtml(recap, periodLabel) {
-  if (!recap) {
-    return `<div class="empty-state">この期間の記録はまだありません</div>`;
-  }
-  const topSongHtml = recap.topSong
-    ? `${escapeHtml(recap.topSong.title)} <span class="recap-sub">(${recap.topCount}回)</span>`
-    : '—';
-  return `
-    <div class="recap-period-label">${escapeHtml(periodLabel)}</div>
-    <div class="recap-tiles">
-      <div class="recap-tile">
-        <strong>${recap.streamCount}</strong>
-        <span>歌枠数</span>
-      </div>
-      <div class="recap-tile">
-        <strong>${recap.totalSongs}</strong>
-        <span>総歌唱数</span>
-      </div>
-      <div class="recap-tile">
-        <strong>${recap.distinctCount}</strong>
-        <span>曲の種類</span>
-      </div>
-      <div class="recap-tile">
-        <strong>${recap.newSongCount}</strong>
-        <span>初披露曲</span>
-      </div>
-    </div>
-    <div class="recap-top-song">
-      ${icon('rank')} 最多歌唱: ${topSongHtml}
-    </div>
-  `;
-}
-
-function bindRecapCard(streams, songs) {
-  const body = $('#dashboard-recap-body');
-  const yearBtn = $('#recap-btn-year');
-  const monthBtn = $('#recap-btn-month');
-  if (!body) return;
-
-  const today = getToday();
-  let currentPeriod = 'year';
-
-  function render(period) {
-    currentPeriod = period;
-    const y = today.getFullYear();
-    const m = today.getMonth();
-    const monthNames = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
-    const label = period === 'year' ? `${y}年` : `${y}年 ${monthNames[m]}`;
-    const recap = computeRecap(streams, songs, period, today);
-    body.innerHTML = recapBodyHtml(recap, label);
-    // ボタンの active 切替
-    yearBtn?.classList.toggle('primary', period === 'year');
-    yearBtn?.classList.toggle('ghost', period !== 'year');
-    monthBtn?.classList.toggle('primary', period === 'month');
-    monthBtn?.classList.toggle('ghost', period !== 'month');
-  }
-
-  // 初期描画
-  render('year');
-
-  // トグルボタン
-  const toggle = $('#dashboard-recap-toggle');
-  if (toggle) {
-    toggle.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-recap-period]');
-      if (!btn) return;
-      render(btn.dataset.recapPeriod);
-    });
-  }
-}
+/* ── 活動まとめ（旧「今月の活動」+「まとめ」を統合） ─────────────────────────── */
 
 /* ── 続きから見る（視聴履歴） ──────────────────────────────────────────── */
 
-const WATCH_HISTORY_KEY = 'usatama-amyu-watch-history-v1';
-
-function _watchHistory() {
-  try { return JSON.parse(localStorage.getItem(WATCH_HISTORY_KEY) || '[]'); } catch (_) { return []; }
-}
+// 視聴履歴の永続化は player/watch-history.js が唯一の所有者
 
 function _fmtPos(sec) {
   const s = Math.max(0, Math.floor(sec));
@@ -247,7 +218,7 @@ function _fmtPos(sec) {
 }
 
 function renderResumeSection() {
-  const entries = _watchHistory().slice(0, 6);
+  const entries = getWatchHistory().slice(0, 6);
   if (!entries.length) return '';
   return `
     <div class="card dashboard-card dashboard-resume-card">
@@ -264,7 +235,7 @@ function renderResumeSection() {
           const ago = days <= 0 ? '今日' : `${days}日前`;
           return `
           <button class="dashboard-resume-item" type="button" data-resume-idx="${i}" title="${escapeHtml(e.title || '')}">
-            ${thumb ? `<img class="dashboard-resume-thumb" src="${escapeHtml(thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div class="dashboard-resume-thumb"></div>'}
+            ${thumb ? `<img class="dashboard-resume-thumb" src="${escapeHtml(thumb)}" alt="" width="320" height="180" loading="lazy" referrerpolicy="no-referrer">` : '<div class="dashboard-resume-thumb"></div>'}
             <span class="dashboard-resume-title">${escapeHtml(e.title || '動画')}</span>
             <span class="dashboard-resume-meta">${icon('time')} ${_fmtPos(e.t)} から ・ ${ago}</span>
           </button>`;
@@ -280,27 +251,27 @@ function bindResumeSection() {
     list.onclick = (e) => {
       const btn = e.target.closest('[data-resume-idx]');
       if (!btn) return;
-      const entry = _watchHistory()[Number(btn.dataset.resumeIdx)];
+      const entry = getWatchHistory()[Number(btn.dataset.resumeIdx)];
       if (!entry?.url) return;
       let target = null;
       if (entry.channel != null && entry.index != null) {
         const all = state.channelData?.combined?.streams || state.data?.streams || [];
         target = all.find(s => s.channel === entry.channel && s.index === entry.index) || null;
       }
-      window.__openStreamViewer?.(target || { url: entry.url, title: entry.title, isMv: !!entry.isMv }, entry.t);
+      openStreamViewer(target || { url: entry.url, title: entry.title, isMv: !!entry.isMv }, entry.t);
     };
   }
   const clear = $('#dashboard-resume-clear');
   if (clear) {
     clear.onclick = () => {
-      try { localStorage.removeItem(WATCH_HISTORY_KEY); } catch (_) {}
+      clearWatchHistory();
       $('#panel-dashboard .dashboard-resume-card')?.remove();
     };
   }
   const queueBtn = $('#dashboard-resume-queue');
   if (queueBtn) {
     queueBtn.onclick = () => {
-      const entries = _watchHistory();
+      const entries = getWatchHistory();
       const streams = state.channelData?.combined?.streams || state.data?.streams || [];
       const items = entries.map((entry, i) => {
         const stream = entry.channel != null && entry.index != null
@@ -311,45 +282,16 @@ function bindResumeSection() {
         return null;
       }).filter(Boolean);
       if (!items.length) return;
-      window.__playMyListInViewer?.({ name: '視聴履歴', items, idx: 0 });
+      playMyListInViewer({ name: '視聴履歴', items, idx: 0 });
     };
   }
 }
 
-function deferredDashboardHtml(streams, songs, recent) {
-  const stalePicks = songs.filter(s => s.daysSinceLast >= 180).sort((a, b) => b.count - a.count).slice(0, 5);
-  const recentPicks = songs.filter(s => s.daysSinceLast != null && s.daysSinceLast <= 30).sort((a, b) => b.count - a.count).slice(0, 5);
-  const monthlyHits = periodHits(streams, 'month', getToday());
-  const yearlyHits = periodHits(streams, 'year', getToday());
+/* ── 遅延セクション（概要グリッドの下に続くカード群） ─────────────────────────── */
+
+/** 直近の歌枠（タイムラインへの入口。新鮮な内容なので先頭に） */
+function renderRecentStreamsCard(recent) {
   return `
-    <div class="card dashboard-card dashboard-list-card dashboard-list-month">
-      <div class="card-title">${icon('rank')} 今月のよく歌われた曲 <span class="pill">軽量版</span></div>
-      <div class="bar-list">
-        ${monthlyHits.length ? monthlyHits.slice(0, 5).map((s, i) => topBarRow(s, i, monthlyHits[0].count)).join('') : '<div class="empty-state">今月の歌唱履歴なし</div>'}
-      </div>
-    </div>
-
-    <div class="card dashboard-card dashboard-list-card dashboard-list-year">
-      <div class="card-title">${icon('rank')} 今年のよく歌われた曲 <span class="pill">軽量版</span></div>
-      <div class="bar-list">
-        ${yearlyHits.length ? yearlyHits.slice(0, 5).map((s, i) => topBarRow(s, i, yearlyHits[0].count)).join('') : '<div class="empty-state">今年の歌唱履歴なし</div>'}
-      </div>
-    </div>
-
-    <div class="card dashboard-card dashboard-list-card dashboard-list-stale">
-      <div class="card-title">${icon('time')} 久しぶり候補 <span class="pill">180日以上</span></div>
-      <div class="bar-list">
-        ${stalePicks.length ? stalePicks.map((s, i) => topBarRow(s, i, stalePicks[0].count)).join('') : '<div class="empty-state">候補なし</div>'}
-      </div>
-    </div>
-
-    <div class="card dashboard-card dashboard-list-card dashboard-list-recent">
-      <div class="card-title">${icon('sparkle')} 最近歌った定番 <span class="pill">30日以内</span></div>
-      <div class="bar-list">
-        ${recentPicks.length ? recentPicks.map((s, i) => topBarRow(s, i, recentPicks[0].count)).join('') : '<div class="empty-state">候補なし</div>'}
-      </div>
-    </div>
-
     <div class="card dashboard-card dashboard-recent-card">
       <div class="card-title">${icon('video')} 直近の歌枠 <span class="pill">最新${recent.length}件</span></div>
       ${recent.map(s => `
@@ -366,10 +308,10 @@ function deferredDashboardHtml(streams, songs, recent) {
 function topBarRow(s, i, max) {
   const pct = Math.round((s.count / max) * 100);
   return `
-    <div class="bar-row clickable" data-songkey="${escapeHtml(s.key)}" data-songtitle="${escapeHtml(s.title)}" data-songartist="${escapeHtml(s.artist)}" title="クリックで配信タイムラインに絞り込み">
+    <div class="bar-row clickable" role="button" tabindex="0" data-songkey="${escapeHtml(s.key)}" data-songtitle="${escapeHtml(s.title)}" data-songartist="${escapeHtml(s.artist)}">
       <div class="bar-rank">${i + 1}</div>
       <div class="bar-content">
-        <div class="bar-label">${escapeHtml(s.title)} <span style="color:var(--ink-mute);font-size:11px;">/ ${escapeHtml(s.artist)}</span></div>
+        <div class="bar-label">${escapeHtml(s.title)}${s.artist ? ` <span class="bar-label-sep">/</span> <button class="bar-label-artist artist-search-btn" type="button" data-artist-search="${escapeHtml(s.artist)}" title="このアーティストの曲を絞り込む">${escapeHtml(s.artist)}</button>` : ''}</div>
         <div class="bar-bar" style="width:${pct}%;"></div>
       </div>
       <div class="bar-value">${s.count}</div>
@@ -377,7 +319,8 @@ function topBarRow(s, i, max) {
   `;
 }
 
-function renderGenreChart(songs) {
+/** ジャンル集計（上位5件＋その他に丸め） */
+function genreTopRows(songs) {
   const genreCounts = new Map();
   for (const s of songs) {
     const genre = s.genre || s.genreText || '未分類';
@@ -385,21 +328,31 @@ function renderGenreChart(songs) {
     genreCounts.set(genre, (genreCounts.get(genre) || 0) + 1);
   }
   const rows = Array.from(genreCounts.entries()).sort((a, b) => b[1] - a[1]);
-  const total = rows.reduce((sum, [, count]) => sum + count, 0);
+  if (rows.length <= 6) return rows;
+  const top = rows.slice(0, 5);
+  const rest = rows.slice(5).reduce((sum, [, count]) => sum + count, 0);
+  return [...top, ['その他', rest]];
+}
+
+/** ドーナツと凡例で共有するパレット（テーマ連動＋予備色） */
+function genrePalette() {
+  const c = getColors();
+  return [c.primary, c.accent, c.gold, c.primaryStrong, c.accentStrong, '#9b7ed9'];
+}
+
+function renderGenreChart(rows) {
   if (!rows.length) return '<div class="empty-state">ジャンルデータなし</div>';
+  const total = rows.reduce((sum, [, count]) => sum + count, 0);
+  const palette = genrePalette();
   return `
-    <div class="genre-meter" aria-label="ジャンル分布">
-      <div class="genre-meter-track">
+    <div class="genre-doughnut" aria-label="ジャンル分布">
+      ${chartCanvas('chart-genre', { class: 'genre-chart' })}
+      <div class="genre-table">
         ${rows.map(([genre, count], index) => `
-          <span class="genre-meter-segment g${index % 8}" style="width:${Math.max(3, (count / total) * 100)}%" title="${escapeHtml(genre)}: ${count}曲"></span>
-        `).join('')}
-      </div>
-      <div class="genre-breakdown">
-        ${rows.slice(0, 8).map(([genre, count], index) => `
-          <div class="genre-row">
-            <span class="genre-dot g${index % 8}"></span>
-            <span class="genre-name">${escapeHtml(genre)}</span>
-            <strong>${count}</strong>
+          <div class="genre-trow" style="--gc:${palette[index % palette.length]}" title="${escapeHtml(genre)}: ${count}曲">
+            <span class="genre-tdot" aria-hidden="true"></span>
+            <span class="genre-tname">${escapeHtml(genre)}</span>
+            <span class="genre-tvals"><strong class="genre-tpct">${Math.round((count / total) * 100)}%</strong><span class="genre-tcount">(${count}曲)</span></span>
           </div>
         `).join('')}
       </div>
@@ -407,22 +360,243 @@ function renderGenreChart(songs) {
   `;
 }
 
-function renderMonthlyBars(monthly, max) {
-  if (!monthly.length) return '<div class="empty-state">月別データなし</div>';
-  return `
-    <div class="monthly-bars" aria-label="月別歌唱数">
-      ${monthly.map((m) => {
-        const pct = Math.max(5, Math.round((m.songs / max) * 100));
-        return `
-          <div class="month-bar" title="${fmtMonth(m.date)}: ${m.songs}曲 / ${m.streams}枠">
-            <div class="month-bar-track"><span style="height:${pct}%"></span></div>
-            <div class="month-label">${fmtMonth(m.date).replace(/^\d{4}\//, '')}</div>
-            <strong>${m.songs}</strong>
-          </div>
-        `;
-      }).join('')}
-    </div>
-  `;
+/** 円内の％表示（狭い区分は引き出し線で外に表示） */
+function genrePctPlugin(colors) {
+  return {
+    id: 'genre-pct',
+    afterDatasetsDraw(chart) {
+      const meta = chart.getDatasetMeta(0);
+      if (!meta?.data?.length) return;
+      const data = chart.data.datasets[0].data;
+      const total = data.reduce((sum, v) => sum + v, 0);
+      if (!total) return;
+      const { ctx } = chart;
+      ctx.save();
+      meta.data.forEach((arc, i) => {
+        const pct = Math.round((data[i] / total) * 100);
+        const midAngle = (arc.startAngle + arc.endAngle) / 2;
+        const color = colors[i % colors.length];
+        if (pct >= 4) {
+          const r = (arc.innerRadius + arc.outerRadius) / 2;
+          const x = arc.x + Math.cos(midAngle) * r;
+          const y = arc.y + Math.sin(midAngle) * r;
+          ctx.fillStyle = '#fff';
+          ctx.font = '800 12px "Noto Sans JP", "Yu Gothic", system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${pct}%`, x, y);
+        } else {
+          const cos = Math.cos(midAngle), sin = Math.sin(midAngle);
+          const x0 = arc.x + cos * arc.outerRadius;
+          const y0 = arc.y + sin * arc.outerRadius;
+          const x1 = arc.x + cos * (arc.outerRadius + 6);
+          const y1 = arc.y + sin * (arc.outerRadius + 6);
+          const x2 = x1 + (cos >= 0 ? 12 : -12);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(x1, y1);
+          ctx.lineTo(x2, y1);
+          ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.font = '800 11px "Noto Sans JP", "Yu Gothic", system-ui, sans-serif';
+          ctx.textAlign = cos >= 0 ? 'left' : 'right';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${pct}%`, x2 + (cos >= 0 ? 3 : -3), y1);
+        }
+      });
+      ctx.restore();
+    },
+  };
+}
+
+/** 中央に合計曲数を表示 (ツールチップ表示中は重なり回避のため隠す) */
+function genreCenterPlugin(total) {
+  return {
+    id: 'genre-center',
+    afterDraw(chart) {
+      const tip = chart.tooltip;
+      // ホバー中は中央表示を一時的に隠し、閉じると再描画で復活する
+      if (tip && tip.opacity !== 0 && tip.getActiveElements?.().length) return;
+      const arc = chart.getDatasetMeta(0)?.data?.[0];
+      if (!arc) return;
+      const c = getColors();
+      const { ctx } = chart;
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = c.ink;
+      ctx.font = '800 18px "Noto Sans JP", "Yu Gothic", system-ui, sans-serif';
+      ctx.fillText(`${total}曲`, arc.x, arc.y - 9);
+      ctx.fillStyle = c.inkMute;
+      ctx.font = '500 11px "Noto Sans JP", "Yu Gothic", system-ui, sans-serif';
+      ctx.fillText('全体', arc.x, arc.y + 12);
+      ctx.restore();
+    },
+  };
+}
+
+/** 外部ツールチップのスクロール・リサイズ時の取り残し防止 (初回のみ束縛) */
+let _genreTipAutoHideBound = false;
+
+function _ensureGenreTipAutoHide() {
+  if (_genreTipAutoHideBound) return;
+  _genreTipAutoHideBound = true;
+  const hide = () => {
+    const el = document.getElementById('chart-genre-tip');
+    if (el) el.hidden = true;
+  };
+  document.addEventListener('scroll', hide, { capture: true, passive: true });
+  window.addEventListener('resize', hide);
+}
+
+/**
+ * ジャンル分布ドーナツ用の外部ツールチップ。
+ * Chart.js 内蔵配置は弧の中点が支点になりボックスが中央の合計表示に
+ * 被るため、中心から見てカーソル方向の外側へ出す。
+ */
+function genreExternalTip(context) {
+  const { chart, tooltip } = context;
+  let el = document.getElementById('chart-genre-tip');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'chart-genre-tip';
+    el.className = 'global-tip';
+    el.setAttribute('role', 'tooltip');
+    el.hidden = true;
+    document.body.appendChild(el);
+    _ensureGenreTipAutoHide();
+  }
+  const arc = tooltip.dataPoints?.[0]?.element;
+  if (tooltip.opacity === 0 || !arc || arc.outerRadius == null) {
+    el.hidden = true;
+    return;
+  }
+  const lines = [...(tooltip.title || [])];
+  for (const body of tooltip.body || []) lines.push(...(body.lines || []));
+  el.innerHTML = lines
+    .map((text, i) => (i === 0 ? `<strong>${escapeHtml(text)}</strong>` : `<span>${escapeHtml(text)}</span>`))
+    .join('<br>');
+  el.hidden = false;
+  el.style.visibility = 'hidden';
+
+  const rect = chart.canvas.getBoundingClientRect();
+  const { ax, ay, dx, dy } = doughnutOutsideAnchor(
+    rect.left + arc.x,
+    rect.top + arc.y,
+    rect.left + tooltip.caretX,
+    rect.top + tooltip.caretY,
+    arc.outerRadius,
+    12,
+  );
+  const bw = el.offsetWidth;
+  const bh = el.offsetHeight;
+  const MARGIN = 8;
+  const left = Math.max(MARGIN, Math.min(
+    ax - bw / 2 + (dx * bw) / 2,
+    window.innerWidth - bw - MARGIN,
+  ));
+  const top = Math.max(MARGIN, Math.min(
+    ay - bh / 2 + (dy * bh) / 2,
+    window.innerHeight - bh - MARGIN,
+  ));
+  el.style.left = `${Math.round(left)}px`;
+  el.style.top = `${Math.round(top)}px`;
+  el.style.visibility = '';
+}
+
+function drawGenreChart(rows) {
+  if (!rows.length) return;
+  const c = getColors();
+  const palette = genrePalette();
+  const total = rows.reduce((sum, [, count]) => sum + count, 0);
+  createChart('chart-genre', 'doughnut', {
+    labels: rows.map(([genre]) => genre),
+    datasets: [{
+      data: rows.map(([, count]) => count),
+      backgroundColor: rows.map((_, i) => palette[i % palette.length]),
+      borderColor: c.surface,
+      borderWidth: 2,
+    }],
+  }, {
+    cutout: '58%',
+    layout: { padding: 14 },
+    // ドーナツに軸は不要（共通デフォルトの目盛・グリッド線を消す）
+    scales: {
+      x: { display: false },
+      y: { display: false },
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        // 内蔵配置は中央の合計表示に被るため外部ツールチップで外側へ出す
+        enabled: false,
+        external: genreExternalTip,
+        callbacks: {
+          label: (item) => {
+            const t = item.dataset.data.reduce((sum, v) => sum + v, 0);
+            const pct = t ? Math.round((item.parsed / t) * 100) : 0;
+            return ` ${item.label}: ${item.parsed}曲 (${pct}%)`;
+          },
+        },
+      },
+    },
+  }, [genrePctPlugin(palette), genreCenterPlugin(total)]);
+}
+
+function drawMonthlyChart(monthly) {
+  if (!monthly.length) return;
+  const labels = monthly.map(m => fmtMonth(m.date).replace(/^\d{4}\//, ''));
+  const c = getColors();
+  createChart('chart-monthly', 'line', {
+    labels,
+    datasets: [
+      {
+        label: '歌唱数',
+        data: monthly.map(m => m.songs),
+        borderColor: c.primaryStrong,
+        backgroundColor: c.primary + '30',
+        tension: 0.4,
+        fill: true,
+        pointRadius: 3,
+        pointHoverRadius: 5,
+        borderWidth: 2,
+      },
+      {
+        label: '歌枠数',
+        data: monthly.map(m => m.streams),
+        borderColor: c.accent,
+        backgroundColor: 'transparent',
+        tension: 0.4,
+        fill: false,
+        pointRadius: 2,
+        pointHoverRadius: 4,
+        borderWidth: 1.5,
+        borderDash: [4, 3],
+        yAxisID: 'y2',
+      },
+    ],
+  }, {
+    plugins: {
+      legend: {
+        display: true,
+        position: 'top',
+        align: 'end',
+        labels: { boxWidth: 10, padding: 10, font: { size: 10 } },
+      },
+    },
+    scales: {
+      y: { beginAtZero: true },
+      // 歌枠数(1桁台)は歌唱数(3桁)と桁が違い左軸では潰れるため右軸に分離
+      y2: {
+        position: 'right',
+        beginAtZero: true,
+        grid: { drawOnChartArea: false },
+        ticks: { color: c.accentStrong, font: { size: 10 }, precision: 0 },
+      },
+    },
+  });
 }
 
 function renderHeatmap(cells) {

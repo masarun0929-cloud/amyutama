@@ -1,0 +1,41 @@
+# 兎彷魂あみゅ 歌唱データベース
+
+VTuber 兎彷魂あみゅ（usatama amyu）さんの歌枠で歌われた楽曲をまとめた、ファンメイドの歌唱データベースです。
+歌枠アーカイブから、曲名・アーティスト・歌唱回数・配信日を集計しています。
+公式サイトではなく、有志が運営しています。
+
+## 収録している内容
+
+- 歌枠で歌われた楽曲の一覧と歌唱回数
+- 楽曲ごとの歌唱履歴（どの配信で歌われたか）
+- 配信（歌枠）ごとのセットリスト
+- アーティスト・ジャンルでの絞り込み
+
+## 主なページ
+
+- [トップ（ダッシュボード）](https://amyutama.pages.dev/): 総歌唱数・持ち曲数などの概要と、直近の活動。傾向グラフもこのページ内にある
+- [全曲リスト](https://amyutama.pages.dev/?tab=songs): 収録している全楽曲の検索と絞り込み
+- [ランキング](https://amyutama.pages.dev/?tab=ranking): 歌唱回数の多い順
+- [配信タイムライン](https://amyutama.pages.dev/?tab=timeline): 歌枠を日付順に並べ、各枠のセットリストを表示
+- [プレイリスト](https://amyutama.pages.dev/?tab=playlists): 歌みた・オリジナル曲のMV一覧と、自分で作るマイリスト
+
+## データについて
+
+- 出典は各配信のアーカイブと、視聴者が投稿した固定コメントのセットリストです。
+- 集計対象は歌枠のみで、ゲーム配信や雑談配信は含みません。
+- 数値は配信ごとに更新され、トップページに最終更新日を表示しています。
+
+## 利用について
+
+- 個人が趣味で運営しているファンサイトです。兎彷魂あみゅさん本人とは関係ありません。
+- 楽曲名・アーティスト名などの権利は各権利者に帰属します。
+- 内容の引用は自由ですが、公式情報ではない点を明記してください。
+
+## 関連リンク（本人・公式）
+
+- [兎彷魂あみゅ - YouTube](https://www.youtube.com/@UsatamaAmyu)
+- [X（旧Twitter）](https://x.com/usatama_amyu)
+- [FANBOX](https://usatama-amyu.fanbox.cc/)
+- [BOOTH](https://usatama-amyu.booth.pm/)
+- [TikTok](https://www.tiktok.com/@usatamaamyu)
+- [lit.link](https://lit.link/usatamaamyu)

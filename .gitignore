@@ -1,0 +1,5 @@
+# 依存パッケージ（wrangler 等。166MB あるのでコミットしない）
+node_modules/
+
+# ローカル専用の権限設定
+.claude/settings.local.json

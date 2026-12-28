@@ -32,10 +32,6 @@
   --orange-bg: #fde7d8;
   --orange-text: #9a4f22;
   --red: #d12f45;
-  --active-bg: linear-gradient(135deg, var(--primary-strong), #78304f);
-  --accent-active-bg: linear-gradient(135deg, var(--accent-strong), #4a2c40);
-  --gold-active-bg: linear-gradient(135deg, #8a6400, #5e4311);
-  --active-fg: #ffffff;
   --shadow-sm: 0 2px 8px rgba(47, 38, 48, 0.08);
   --shadow: 0 8px 24px rgba(47, 38, 48, 0.12);
   --shadow-lg: 0 16px 40px rgba(47, 38, 48, 0.16);
@@ -76,10 +72,6 @@
     --orange-bg: #4a2c1a;
     --orange-text: #ffb084;
     --red: #ff7586;
-    --active-bg: linear-gradient(135deg, var(--primary-soft), #3b2030);
-    --accent-active-bg: linear-gradient(135deg, var(--accent-soft), #241638);
-    --gold-active-bg: linear-gradient(135deg, #5a4214, #201806);
-    --active-fg: var(--ink);
     --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.36);
     --shadow: 0 8px 24px rgba(0, 0, 0, 0.46);
     --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.56);
@@ -116,10 +108,6 @@
   --orange-bg: #4a2c1a;
   --orange-text: #ffb084;
   --red: #ff7586;
-  --active-bg: linear-gradient(135deg, var(--primary-soft), #3b2030);
-  --accent-active-bg: linear-gradient(135deg, var(--accent-soft), #241638);
-  --gold-active-bg: linear-gradient(135deg, #5a4214, #201806);
-  --active-fg: var(--ink);
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.36);
   --shadow: 0 8px 24px rgba(0, 0, 0, 0.46);
   --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.56);
@@ -132,12 +120,25 @@
   font-style: normal;
   font-display: optional;
   font-weight: 400;
-  src: url("../assets/fonts/noto-sans-jp-kanau-400.woff2") format("woff2");
+  src: url("../assets/fonts/noto-sans-jp-amyu-400.woff2") format("woff2");
 }
+
+/* Webフォント（Noto Sans JP のサブセット 114KB）は使わない。
+   サブセットは UI 文言向けの554文字しか持たず、曲名・アーティスト名に出てくる
+   932文字のうち552文字が未収録だった。その結果、日本語を含む文字列の54%で
+   1行の中に収録文字と未収録文字が混ざり、文字ごとに書体が変わって見えていた。
+   端末のフォントに統一した方が見た目が揃い、転送量も37%減る。
+   戻す場合は tools/build_noto_subset.py でサブセットを作り直すこと。 */
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { scroll-behavior: smooth; }
+/* 画面端のボタン等から出る中央寄せツールチップのはみ出しで
+   横スクロールバーが出ないようにする。clip は sticky を壊さない。 */
+html, body { overflow-x: clip; }
 body {
+  --db-sidebar-collapsed: 80px;
+  --db-sidebar-expanded: 248px;
+  --db-sidebar-current: var(--db-sidebar-expanded);
   font-family: "Amyu Noto Sans JP", "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "BIZ UDPGothic", "Yu Gothic", "Meiryo", system-ui, sans-serif;
   background:
     radial-gradient(circle at 15% 5%, var(--bg-radial-1) 0%, transparent 38%),
@@ -149,6 +150,10 @@ body {
   line-height: 1.7;
   -webkit-font-smoothing: antialiased;
   transition: background 0.3s ease, color 0.2s ease;
+}
+
+body.sidebar-collapsed {
+  --db-sidebar-current: var(--db-sidebar-collapsed);
 }
 
 a { color: var(--primary-strong); text-decoration: none; }
@@ -198,6 +203,47 @@ input, select, textarea { font-family: inherit; color: inherit; }
 }
 
 main.container { padding-top: 28px; padding-bottom: 80px; }
+
+@media (min-width: 1280px) {
+  .container {
+    max-width: none;
+    width: 100%;
+    padding-inline: clamp(16px, 1.6vw, 32px);
+  }
+}
+
+@media (min-width: 1021px) {
+  body {
+    padding-left: var(--db-sidebar-current);
+  }
+
+  body.sidebar-anim-ready {
+    transition: padding-left 0.18s ease;
+  }
+
+  .topbar {
+    left: var(--db-sidebar-current);
+    width: auto;
+  }
+
+  body.sidebar-anim-ready .topbar {
+    transition: left 0.18s ease;
+  }
+
+  .topbar-inner.container,
+  main.container {
+    margin-left: 0;
+    margin-right: 0;
+    max-width: none;
+    width: 100%;
+    padding-left: clamp(16px, 1.6vw, 32px);
+    padding-right: clamp(16px, 1.6vw, 32px);
+  }
+
+  main.container {
+    padding-top: 28px;
+  }
+}
 
 /* === Topbar === */
 
@@ -277,7 +323,7 @@ main.container { padding-top: 28px; padding-bottom: 80px; }
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(159, 63, 109, 0.20);
+  background: rgba(31, 72, 97, 0.28);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
@@ -319,11 +365,6 @@ main.container { padding-top: 28px; padding-bottom: 80px; }
   font-size: 13px;
   line-height: 1.65;
 }
-.help-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
 .guide-flow {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -364,26 +405,26 @@ main.container { padding-top: 28px; padding-bottom: 80px; }
 }
 .guide-sections {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
 }
 .guide-section {
   background: var(--surface-2);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
-  padding: 14px 16px;
+  padding: 12px 14px;
 }
 .guide-section h3 {
   color: var(--ink);
   font-size: 14px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 .guide-section ul {
   margin: 0;
   padding-left: 18px;
   color: var(--ink);
   font-size: 12.5px;
-  line-height: 1.75;
+  line-height: 1.65;
 }
 kbd {
   display: inline-block;
@@ -398,38 +439,6 @@ kbd {
   color: var(--ink);
   line-height: 1.6;
   vertical-align: baseline;
-}
-.help-item {
-  display: grid;
-  grid-template-columns: 34px 1fr;
-  gap: 10px;
-  align-items: start;
-  background: var(--surface-2);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-sm);
-  padding: 14px;
-}
-.help-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--primary-soft);
-  color: var(--primary-strong);
-  font-size: 13px;
-  font-weight: 800;
-}
-.help-item h3 {
-  font-size: 14px;
-  color: var(--ink);
-  margin-bottom: 3px;
-}
-.help-item p {
-  color: var(--ink-soft);
-  font-size: 12.5px;
-  line-height: 1.65;
 }
 .song-dialog {
   width: min(760px, 100%);
@@ -527,6 +536,21 @@ kbd {
 .song-detail-thumb.placeholder {
   display: block;
 }
+/* サムネ右下に「その曲が始まる位置」を出す。押すとその地点から YouTube が開く */
+.song-detail-at {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  pointer-events: none;
+}
 .song-detail-frame {
   appearance: none;
   border: 0;
@@ -599,36 +623,39 @@ kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  padding: 0 16px;
-  height: 38px;
-  border: 2px solid var(--primary-strong);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--primary-strong);
+  width: min(120px, 30vw);
+  min-height: 42px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   font-family: inherit;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
   transform: translateY(10px);
-  transition: opacity 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
-  box-shadow: var(--shadow);
+  transition: opacity 0.18s ease, transform 0.18s ease, filter 0.18s ease;
+  filter: drop-shadow(0 8px 18px rgba(106, 184, 219, 0.24));
 }
 .page-top-toast[hidden] {
   display: none;
 }
+.page-top-toast img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 150 / 51;
+}
 .page-top-toast.is-visible {
-  opacity: 0.96;
+  /* コンテンツに重なる場面で主張しすぎないよう待機時は半透明 */
+  opacity: 0.72;
   pointer-events: auto;
   transform: translateY(0);
 }
-.page-top-toast:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-lg);
-  background: var(--primary-soft);
+.page-top-toast:hover,
+.page-top-toast:focus-visible {
+  opacity: 1;
+  transform: translateY(-1px);
+  filter: drop-shadow(0 10px 20px rgba(106, 184, 219, 0.32));
 }
 
 @media (max-width: 700px) {
@@ -639,12 +666,10 @@ kbd {
   .page-top-toast {
     right: max(14px, env(safe-area-inset-right));
     bottom: calc(env(safe-area-inset-bottom) + 86px);
-    z-index: 40;
-    height: 34px;
-    padding: 0 12px;
-    font-size: 11px;
+    z-index: 72;
+    width: 118px;
   }
-  body.mobile-menu-open .page-top-toast {
+  body.has-mobile-tab-open .page-top-toast {
     opacity: 0;
     pointer-events: none;
     transform: translateY(10px);
@@ -652,9 +677,6 @@ kbd {
   .container {
     width: 100%;
     padding: 0 clamp(12px, 3vw, 20px);
-  }
-  .topbar {
-    z-index: 90;
   }
   .brand-dim,
   .brand-sub,
@@ -748,6 +770,10 @@ kbd {
   .topbar-actions .audience-switch {
     grid-column: 1 / -1;
   }
+  .topbar-actions .audience-toggle {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
   .topbar-actions .topbar-official-links {
     grid-column: 1;
     display: grid;
@@ -775,9 +801,7 @@ kbd {
     grid-column: 2;
   }
   .theme-toggle { width: 36px; padding: 0; justify-content: center; }
-  .help-grid { grid-template-columns: 1fr; }
-  .guide-flow,
-  .guide-sections {
+  .guide-flow {
     grid-template-columns: 1fr;
   }
   .help-dialog { padding: 18px; }
@@ -871,4 +895,6 @@ kbd {
   50% { opacity: 0.25; }
 }
 
-
+/* ダッシュボード以外ではヒーロー非表示 */
+/* 属性未設定（JS起動前）はダッシュボード扱いにして初回ペイントのシフトを防ぐ */
+body[data-active-tab]:not([data-active-tab='dashboard']) #hero { display: none; }

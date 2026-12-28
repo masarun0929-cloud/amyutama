@@ -1,0 +1,23 @@
+{
+  "name": "兎彷魂あみゅ 歌唱データベース",
+  "short_name": "あみゅDB",
+  "description": "兎彷魂あみゅさんの歌った曲リスト、ランキング、歌枠タイムライン",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fff8fa",
+  "theme_color": "#d978a4",
+  "icons": [
+    {
+      "src": "assets/site-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/site-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

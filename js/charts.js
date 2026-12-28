@@ -48,9 +48,14 @@ export function getColors() {
 function defaults() {
   const c = getColors();
   return {
+    // 描画時のアニメーションはしない。タブを開くたびに線が伸びる演出が入って
+    // 表示完了が遅く感じるうえ、その間レイアウトが動いて見えるため。
+    animation: false,
+    animations: { colors: false, x: false, y: false },
+    transitions: { active: { animation: { duration: 0 } }, resize: { animation: { duration: 0 } } },
     color: c.ink,
     borderColor: c.border,
-    font: { family: '"Amyu Noto Sans JP", "Noto Sans JP", "Yu Gothic", "Meiryo", system-ui, sans-serif', size: 11 },
+    font: { family: '"Noto Sans JP", "Yu Gothic", "Meiryo", system-ui, sans-serif', size: 11 },
     plugins: {
       legend: {
         labels: { color: c.inkSoft, font: { size: 11 } },
@@ -95,7 +100,7 @@ function deepMerge(a, b) {
   return out;
 }
 
-export function createChart(id, type, data, options = {}) {
+export function createChart(id, type, data, options = {}, plugins = []) {
   ensureChartJs()
     .then((ChartCtor) => {
       const canvas = document.getElementById(id);
@@ -107,7 +112,7 @@ export function createChart(id, type, data, options = {}) {
       const merged = deepMerge(defaults(), options);
       merged.responsive = true;
       merged.maintainAspectRatio = false;
-      const chart = new ChartCtor(ctx, { type, data, options: merged });
+      const chart = new ChartCtor(ctx, { type, data, options: merged, plugins });
       charts.set(id, chart);
       return chart;
     })
@@ -121,6 +126,14 @@ export function createChart(id, type, data, options = {}) {
 export function destroyAllCharts() {
   for (const c of charts.values()) c.destroy();
   charts.clear();
+}
+
+/**
+ * 全チャートのサイズを取り直す。
+ * 折り畳みから開いた直後など、canvas が 0 幅で作られた場合の復帰用。
+ */
+export function resizeAllCharts() {
+  for (const c of charts.values()) c.resize();
 }
 
 let rerenderHandler = null;
@@ -169,7 +182,7 @@ export function createLineChart(ctx, labels, data, label) {
  */
 export function createDoughnutChart(ctx, labels, data) {
   const c = getColors();
-  const colors = [c.primary, c.accent, c.gold, c.primaryStrong, c.accentStrong, '#6cc6ec', '#ff9eb5', '#f4c44a'];
+  const colors = [c.primary, c.accent, c.gold, c.primaryStrong, c.accentStrong, '#e9a9c6', '#c6855d', '#a9b4bd'];
   return createChart(ctx, 'doughnut', {
     labels,
     datasets: [{
