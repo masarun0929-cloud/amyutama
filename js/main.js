@@ -24,7 +24,8 @@ const VIEW_LOADERS = {
   songs:     () => import('./views/songs.js').then(m => m.renderSongs),
   timeline:  () => import('./views/timeline.js').then(m => m.renderTimeline),
   // requests は VALID_TABS に含めていないため到達しない（バックエンドAPI未移植）。
-  // functions/api/song-requests/ を用意したら VALID_TABS と DOM を戻せば復活する。
+  // 復活させるには3つ必要: d1/migrations/0001+0002 を本番に適用し、
+  // functions/api/song-requests/ を戻し、VALID_TABS と index.html の DOM を戻す。
   requests:  () => import('./views/requests.js').then(m => m.renderRequests),
   playlists: () => import('./views/playlists.js').then(m => m.renderPlaylists),
 };

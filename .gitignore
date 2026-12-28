@@ -3,3 +3,12 @@ node_modules/
 
 # ローカル専用の権限設定
 .claude/settings.local.json
+
+# ローカル専用（D1 database_id を含む）
+wrangler.toml
+
+# ローカル環境変数
+.dev.vars
+
+# wrangler のローカル状態・一時ビルド
+.wrangler/

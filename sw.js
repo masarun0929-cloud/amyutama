@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v7';
+const CACHE_VERSION = 'v8';
 const ASSET_CACHE = `amyu-assets-${CACHE_VERSION}`;
 const DATA_CACHE  = `amyu-data-${CACHE_VERSION}`;
 
